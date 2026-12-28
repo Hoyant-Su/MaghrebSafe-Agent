@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument(
-        "--adapter", default="mock", choices=["mock", "ollama", "vllm", "hf"]
+        "--adapter", default="mock", choices=["mock", "ollama", "vllm", "tgi", "hf"]
     )
     parser.add_argument("--model", default="", help="Ollama tag or HF repository id")
     parser.add_argument(
@@ -209,9 +209,9 @@ def main(argv: list[str] | None = None) -> int:
         extra: dict[str, Any] = {}
         if args.adapter == "hf":
             extra["device"] = args.device
-        if args.adapter in ("ollama", "vllm") and args.host:
+        if args.adapter in ("ollama", "vllm", "tgi") and args.host:
             extra["host"] = args.host
-        if args.adapter == "vllm" and args.revision:
+        if args.adapter in ("vllm", "tgi") and args.revision:
             extra["revision"] = args.revision
         elif args.device != "cpu":
             print(

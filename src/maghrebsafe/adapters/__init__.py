@@ -46,6 +46,10 @@ from maghrebsafe.adapters.ollama_adapter import (
     OllamaAdapter,
     OllamaUnavailableError,
 )
+from maghrebsafe.adapters.tgi_adapter import (
+    TgiAdapter,
+    TgiUnavailableError,
+)
 from maghrebsafe.adapters.vllm_adapter import (
     VllmAdapter,
     VllmUnavailableError,
@@ -55,6 +59,7 @@ from maghrebsafe.adapters.vllm_adapter import (
 ADAPTERS: Final[Mapping[str, type[ModelAdapter]]] = {
     "ollama": OllamaAdapter,
     "vllm": VllmAdapter,
+    "tgi": TgiAdapter,
     "hf": HuggingFaceAdapter,
     "mock": MockAdapter,
 }
@@ -79,6 +84,8 @@ def build_adapter(adapter: str, model: str = "", **kwargs: Any) -> ModelAdapter:
         return OllamaAdapter(model, **kwargs)
     if adapter == "vllm":
         return VllmAdapter(model, **kwargs)
+    if adapter == "tgi":
+        return TgiAdapter(model, **kwargs)
     if adapter == "hf":
         return HuggingFaceAdapter(model, **kwargs)
     if adapter == "mock":
@@ -103,6 +110,8 @@ __all__ = [
     "OllamaUnavailableError",
     "Prompt",
     "Script",
+    "TgiAdapter",
+    "TgiUnavailableError",
     "TransformersUnavailableError",
     "VllmAdapter",
     "VllmUnavailableError",
