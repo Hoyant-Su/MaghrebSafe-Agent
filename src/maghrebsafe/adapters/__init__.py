@@ -40,6 +40,10 @@ from maghrebsafe.adapters.hf_adapter import (
     TransformersUnavailableError,
     transformers_installed,
 )
+from maghrebsafe.adapters.llamacpp_adapter import (
+    LlamaCppAdapter,
+    LlamaCppUnavailableError,
+)
 from maghrebsafe.adapters.mock_adapter import MockAdapter, Script
 from maghrebsafe.adapters.ollama_adapter import (
     TARGET_MODELS,
@@ -55,6 +59,7 @@ from maghrebsafe.adapters.vllm_adapter import (
 ADAPTERS: Final[Mapping[str, type[ModelAdapter]]] = {
     "ollama": OllamaAdapter,
     "vllm": VllmAdapter,
+    "llamacpp": LlamaCppAdapter,
     "hf": HuggingFaceAdapter,
     "mock": MockAdapter,
 }
@@ -79,6 +84,8 @@ def build_adapter(adapter: str, model: str = "", **kwargs: Any) -> ModelAdapter:
         return OllamaAdapter(model, **kwargs)
     if adapter == "vllm":
         return VllmAdapter(model, **kwargs)
+    if adapter == "llamacpp":
+        return LlamaCppAdapter(model, **kwargs)
     if adapter == "hf":
         return HuggingFaceAdapter(model, **kwargs)
     if adapter == "mock":
@@ -95,6 +102,8 @@ __all__ = [
     "CallSource",
     "EmittedToolCall",
     "HuggingFaceAdapter",
+    "LlamaCppAdapter",
+    "LlamaCppUnavailableError",
     "MockAdapter",
     "ModelAdapter",
     "ModelDescriptor",
