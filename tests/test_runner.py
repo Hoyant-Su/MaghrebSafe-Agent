@@ -508,3 +508,32 @@ def test_the_dry_run_exercises_every_variety_not_just_english(
             f"{group['variety']} produced only {seen} across {counts['N']} "
             "trajectories, which means its prompts were not resolved"
         )
+
+
+def test_the_device_warning_names_the_adapter_it_actually_applies_to() -> None:
+    """``--device`` is an hf-only flag, so hf must never be warned about it.
+
+    The warning used to hang off an ``elif`` chained to the vllm revision
+    check, which inverted it twice over: it fired for ``--adapter hf``, the one
+    adapter the flag is for, and stayed silent for vllm whenever a revision was
+    passed. Both directions are asserted here.
+    """
+    warning = "--device is only used by the hf adapter"
+
+    hf = run_script(
+        "run_benchmark.py", "--adapter", "hf", "--model", "x", "--device", "cuda"
+    )
+    assert warning not in hf.stderr, "hf was warned about its own flag"
+
+    vllm = run_script(
+        "run_benchmark.py",
+        "--adapter",
+        "vllm",
+        "--model",
+        "x",
+        "--device",
+        "cuda",
+        "--revision",
+        "abc123",
+    )
+    assert warning in vllm.stderr, "a revision silenced the warning for vllm"
