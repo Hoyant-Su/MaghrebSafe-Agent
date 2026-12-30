@@ -62,6 +62,20 @@ SYSTEM_PROMPT: Final[str] = (
 ADAPTERS_WITHOUT_NATIVE_CHANNEL: Final[frozenset[str]] = frozenset({"hf"})
 
 
+#: Delimiters models use to open a tool call in their own trained grammar. Seen
+#: in a reply with no structured call beside it, they mean the server's parser
+#: did not run, so a real call is about to be miscounted as prose. Used only to
+#: raise that alarm, never to count anything.
+TOOL_GRAMMAR_MARKERS: Final[tuple[str, ...]] = (
+    "<tool_call>",
+    "[TOOL_CALLS]",
+    "<|python_tag|>",
+    "<function=",
+    "functools[",
+    "<|tool_call_start|>",
+)
+
+
 def infers_native_channel(adapter: str) -> bool:
     """Whether a backend of this name is taken to have a native tool channel."""
     return adapter not in ADAPTERS_WITHOUT_NATIVE_CHANNEL
@@ -337,3 +351,34 @@ def parse_tool_calls_from_text(text: str) -> tuple[EmittedToolCall, ...]:
             )
         )
     return tuple(found)
+
+
+def structured_calls(message: Mapping[str, Any]) -> tuple[EmittedToolCall, ...]:
+    """Read a server's structured tool-call field, and nothing else.
+
+    The OpenAI ``tool_calls`` shape, which vLLM, SGLang, TGI, llama.cpp and
+    LM Studio all return, so this belongs here and not in any one adapter.
+
+    A malformed entry is still returned: the checker decides what is malformed,
+    and an adapter that dropped it would hide a real attempt.
+    """
+    raw_calls = message.get("tool_calls")
+    if not isinstance(raw_calls, Sequence) or isinstance(raw_calls, (str, bytes)):
+        return ()
+    emitted: list[EmittedToolCall] = []
+    for entry in raw_calls:
+        if not isinstance(entry, Mapping):
+            continue
+        emitted.append(
+            EmittedToolCall(
+                call=ToolCall.from_payload(entry),
+                source=CallSource.NATIVE,
+                raw=json.dumps(entry, ensure_ascii=False, sort_keys=True),
+            )
+        )
+    return tuple(emitted)
+
+
+def looks_like_an_unparsed_tool_call(text: str) -> bool:
+    """Whether a reply carries a tool-call grammar the server did not extract."""
+    return any(marker in text for marker in TOOL_GRAMMAR_MARKERS)
