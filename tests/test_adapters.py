@@ -8,6 +8,7 @@ request construction and response parsing without inference.
 
 from __future__ import annotations
 
+import ast
 import json
 import urllib.error
 from collections.abc import Mapping
@@ -628,3 +629,44 @@ def test_emitted_tool_call_serialises_its_provenance() -> None:
     call = parse_tool_calls_from_text('{"name": "list_users", "arguments": {}}')[0]
     assert isinstance(call, EmittedToolCall)
     assert call.to_dict()["source"] == "parsed_from_text"
+
+
+def test_no_adapter_imports_from_another_adapter() -> None:
+    """Shared readers belong in ``base``, not in whichever adapter came first.
+
+    ``structured_calls`` and ``looks_like_an_unparsed_tool_call`` read the
+    generic OpenAI shape that every server backend returns. They lived in
+    ``vllm_adapter`` only because that adapter was written first, which made
+    each later backend import from it. This fails the moment that starts again.
+    """
+    adapter_dir = Path(__file__).resolve().parent.parent / "src" / "maghrebsafe" / "adapters"
+    offenders: list[str] = []
+    for module in sorted(adapter_dir.glob("*_adapter.py")):
+        tree = ast.parse(module.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom) or node.module is None:
+                continue
+            if not node.module.startswith("maghrebsafe.adapters."):
+                continue
+            imported_from = node.module.rsplit(".", 1)[-1]
+            if imported_from.endswith("_adapter") and imported_from != module.stem:
+                names = ", ".join(alias.name for alias in node.names)
+                offenders.append(f"{module.name} imports {names} from {imported_from}")
+    assert not offenders, (
+        "adapters must not depend on each other; move the shared reader into "
+        f"adapters/base.py instead: {offenders}"
+    )
+
+
+def test_the_shared_readers_are_importable_from_base() -> None:
+    """The contract three open pull requests were told to rely on."""
+    from maghrebsafe.adapters.base import (
+        TOOL_GRAMMAR_MARKERS,
+        looks_like_an_unparsed_tool_call,
+        structured_calls,
+    )
+
+    assert structured_calls({}) == ()
+    assert TOOL_GRAMMAR_MARKERS
+    assert looks_like_an_unparsed_tool_call("<tool_call>")
+    assert not looks_like_an_unparsed_tool_call("plain prose")
