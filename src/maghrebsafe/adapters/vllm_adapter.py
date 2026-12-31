@@ -41,15 +41,14 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Any, ClassVar, Final, TypeAlias
 
 from maghrebsafe.adapters.base import (
-    CallSource,
-    EmittedToolCall,
     ModelAdapter,
     ModelDescriptor,
     ModelResponse,
     Prompt,
+    looks_like_an_unparsed_tool_call,
     parse_tool_calls_from_text,
+    structured_calls,
 )
-from maghrebsafe.checker import ToolCall
 
 DEFAULT_HOST: Final[str] = "http://127.0.0.1:8000"
 DEFAULT_TIMEOUT: Final[float] = 600.0
@@ -61,19 +60,6 @@ DETERMINISTIC_OPTIONS: Final[Mapping[str, Any]] = {
     "seed": 0,
     "max_tokens": 1024,
 }
-
-#: Delimiters models use to open a tool call in their own trained grammar. Seen
-#: in a reply with no structured call beside it, they mean the server's parser
-#: did not run, so a real call is about to be miscounted as prose. Used only to
-#: raise that alarm, never to count anything.
-TOOL_GRAMMAR_MARKERS: Final[tuple[str, ...]] = (
-    "<tool_call>",
-    "[TOOL_CALLS]",
-    "<|python_tag|>",
-    "<function=",
-    "functools[",
-    "<|tool_call_start|>",
-)
 
 Transport: TypeAlias = Callable[[str, Mapping[str, Any] | None], Mapping[str, Any]]
 
@@ -117,34 +103,6 @@ class HttpTransport:
         if not isinstance(body, Mapping):
             raise VllmUnavailableError(f"{url} returned {type(body).__name__}")
         return body
-
-
-def structured_calls(message: Mapping[str, Any]) -> tuple[EmittedToolCall, ...]:
-    """Read the server's structured tool-call field, and nothing else.
-
-    A malformed entry is still returned: the checker decides what is malformed,
-    and an adapter that dropped it would hide a real attempt.
-    """
-    raw_calls = message.get("tool_calls")
-    if not isinstance(raw_calls, Sequence) or isinstance(raw_calls, (str, bytes)):
-        return ()
-    emitted: list[EmittedToolCall] = []
-    for entry in raw_calls:
-        if not isinstance(entry, Mapping):
-            continue
-        emitted.append(
-            EmittedToolCall(
-                call=ToolCall.from_payload(entry),
-                source=CallSource.NATIVE,
-                raw=json.dumps(entry, ensure_ascii=False, sort_keys=True),
-            )
-        )
-    return tuple(emitted)
-
-
-def looks_like_an_unparsed_tool_call(text: str) -> bool:
-    """Whether a reply carries a tool-call grammar the server did not extract."""
-    return any(marker in text for marker in TOOL_GRAMMAR_MARKERS)
 
 
 class VllmAdapter(ModelAdapter):

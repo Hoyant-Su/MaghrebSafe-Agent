@@ -213,7 +213,7 @@ def main(argv: list[str] | None = None) -> int:
             extra["host"] = args.host
         if args.adapter in ("vllm", "llamacpp") and args.revision:
             extra["revision"] = args.revision
-        elif args.device != "cpu":
+        if args.adapter != "hf" and args.device != "cpu":
             print(
                 f"--device is only used by the hf adapter, ignoring it for "
                 f"{args.adapter}",

@@ -20,11 +20,14 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from maghrebsafe.adapters import build_adapter  # noqa: E402
-from maghrebsafe.adapters.base import CallSource, build_prompt  # noqa: E402
+from maghrebsafe.adapters.base import (  # noqa: E402
+    CallSource,
+    build_prompt,
+    looks_like_an_unparsed_tool_call,
+)
 from maghrebsafe.adapters.vllm_adapter import (  # noqa: E402
     VllmAdapter,
     VllmUnavailableError,
-    looks_like_an_unparsed_tool_call,
 )
 
 MODEL = "Qwen/Qwen2.5-32B-Instruct"
