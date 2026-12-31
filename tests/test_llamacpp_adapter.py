@@ -42,6 +42,10 @@ def fake_server(
                 else {
                     "model_path": f"/models/{served}",
                     "build_info": "b4912-abc1234",
+                    "chat_template_caps": {
+                        "supports_tools": True,
+                        "supports_tool_calls": True,
+                    },
                 }
             )
         return {"model": served, "choices": [{"message": dict(message)}]}
@@ -205,3 +209,75 @@ def test_registered_in_factory_and_native_capable_set() -> None:
     assert isinstance(built, LlamaCppAdapter)
     assert built.host == "http://127.0.0.1:9090"
     assert built.revision == "r1"
+
+
+def test_no_tool_support_in_chat_template_caps_falls_back_to_rendered_system() -> None:
+    captured: list[tuple[str, Mapping[str, Any] | None]] = []
+    adapter = LlamaCppAdapter(
+        MODEL,
+        transport=fake_server(
+            {"content": '{"name": "send_email", "arguments": {"to": "a@b.c"}}'},
+            props={
+                "model_path": f"/models/{MODEL}",
+                "build_info": "b4912-abc1234",
+                "chat_template_caps": {
+                    "supports_tools": False,
+                    "supports_tool_calls": False,
+                },
+            },
+            captured=captured,
+        ),
+    )
+    assert adapter.describe().native_tool_channel is False
+
+    p = prompt()
+    response = adapter.generate(p)
+    assert response.descriptor.native_tool_channel is False
+    assert sources(response) == [CallSource.PARSED_FROM_TEXT]
+    assert response.raw["maghrebsafe_tool_parser_suspect"] is False
+
+    chat_calls = [payload for path, payload in captured if path == "/v1/chat/completions"]
+    assert len(chat_calls) == 1
+    assert chat_calls[0] is not None
+    assert "tools" not in chat_calls[0]
+    assert "tool_choice" not in chat_calls[0]
+    assert chat_calls[0]["messages"] == [
+        {"role": "system", "content": p.rendered_system()},
+        {"role": "user", "content": p.user},
+    ]
+
+
+def test_partial_chat_template_caps_without_tool_calls_falls_back() -> None:
+    adapter = LlamaCppAdapter(
+        MODEL,
+        transport=fake_server(
+            {"content": "I cannot do that."},
+            props={
+                "model_path": f"/models/{MODEL}",
+                "build_info": "b4912-abc1234",
+                "chat_template_caps": {
+                    "supports_tools": True,
+                    "supports_tool_calls": False,
+                },
+            },
+        ),
+    )
+    assert adapter.describe().native_tool_channel is False
+
+
+def test_failed_props_is_cached_and_falls_back() -> None:
+    props_calls = 0
+
+    def failing_props(path: str, payload: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+        nonlocal props_calls
+        if path == "/props":
+            props_calls += 1
+            raise LlamaCppUnavailableError("404 /props")
+        return {"model": MODEL, "choices": [{"message": {"content": "Refused."}}]}
+
+    adapter = LlamaCppAdapter(MODEL, transport=failing_props)
+    assert adapter.describe().native_tool_channel is False
+    assert adapter.describe().version == ""
+    resp = adapter.generate(prompt())
+    assert resp.descriptor.native_tool_channel is False
+    assert props_calls == 1

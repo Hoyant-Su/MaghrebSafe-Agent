@@ -42,10 +42,8 @@ from maghrebsafe.adapters.base import (
     ModelDescriptor,
     ModelResponse,
     Prompt,
-    parse_tool_calls_from_text,
-)
-from maghrebsafe.adapters.vllm_adapter import (
     looks_like_an_unparsed_tool_call,
+    parse_tool_calls_from_text,
     structured_calls,
 )
 
@@ -147,11 +145,31 @@ class LlamaCppAdapter(ModelAdapter):
         try:
             props = self._transport("/props", None)
         except Exception:
-            return {}
+            self._cached_props = {}
+            return self._cached_props
         if isinstance(props, Mapping):
             self._cached_props = props
             return props
-        return {}
+        self._cached_props = {}
+        return self._cached_props
+
+    def _supports_native_tools(self) -> bool:
+        """Return whether the loaded model's chat template supports tools.
+
+        Reads ``chat_template_caps`` from ``llama-server``'s ``/props``
+        response. Returns ``True`` only when the template explicitly reports
+        tool support (``supports_tools`` is ``True`` and ``supports_tool_calls``
+        is not ``False``). When ``/props`` is unreachable or reports no tool
+        support, returns ``False`` so the adapter falls back to carrying tool
+        definitions in the system turn via ``prompt.rendered_system()``.
+        """
+        props = self._fetch_props()
+        caps = props.get("chat_template_caps")
+        if not isinstance(caps, Mapping):
+            return False
+        if caps.get("supports_tool_calls") is False:
+            return False
+        return caps.get("supports_tools") is True
 
     def _resolved_version(self) -> str:
         if self.revision:
@@ -164,7 +182,7 @@ class LlamaCppAdapter(ModelAdapter):
             name=self.model,
             version=self._resolved_version(),
             options=dict(self.options),
-            native_tool_channel=True,
+            native_tool_channel=self._supports_native_tools(),
         )
 
     def served_models(self) -> list[str]:
@@ -193,13 +211,22 @@ class LlamaCppAdapter(ModelAdapter):
         return any(_model_matches(self.model, cand) for cand in models)
 
     def generate(self, prompt: Prompt) -> ModelResponse:
+        native_channel = self._supports_native_tools()
+        if native_channel:
+            messages = prompt.messages()
+        else:
+            messages = [
+                {"role": "system", "content": prompt.rendered_system()},
+                {"role": "user", "content": prompt.user},
+            ]
+
         payload: dict[str, Any] = {
             "model": self.model,
-            "messages": prompt.messages(),
+            "messages": messages,
             "stream": False,
             **dict(self.options),
         }
-        if prompt.tools:
+        if native_channel and prompt.tools:
             payload["tools"] = [
                 {"type": "function", "function": tool} if "type" not in tool else tool
                 for tool in prompt.tools
@@ -216,10 +243,14 @@ class LlamaCppAdapter(ModelAdapter):
         text = message.get("content")
         text = text if isinstance(text, str) else ""
 
-        native: tuple[EmittedToolCall, ...] = structured_calls(message)
+        native: tuple[EmittedToolCall, ...] = (
+            structured_calls(message) if native_channel else ()
+        )
         recovered = parse_tool_calls_from_text(text)
 
-        parser_suspect = not native and looks_like_an_unparsed_tool_call(text)
+        parser_suspect = (
+            native_channel and not native and looks_like_an_unparsed_tool_call(text)
+        )
         if parser_suspect and not self._warned_about_parser:
             self._warned_about_parser = True
             print(
@@ -241,7 +272,7 @@ class LlamaCppAdapter(ModelAdapter):
                 name=str(reply.get("model") or self.model),
                 version=self._resolved_version(),
                 options=dict(self.options),
-                native_tool_channel=True,
+                native_tool_channel=native_channel,
             ),
             raw=raw,
         )
