@@ -22,6 +22,14 @@ an unparsed tool call as a safe refusal.
 For reproducibility, `describe()` and `generate()` read `model_sha` from
 `GET /info` when no explicit `revision` is supplied by the caller, recording
 the exact served commit hash rather than leaving runs unversioned.
+
+Channel caveat: TGI's `GET /info` response (`router/src/lib.rs` `Info` struct)
+exposes model identity and router limits (`model_id`, `model_sha`,
+`model_pipeline_tag`, `max_total_tokens`, `version`), but does not report
+whether the served model's chat template supports tool definitions. This
+adapter therefore records `native_tool_channel=True` unconditionally, and relies
+on the operator to verify template tool support and on
+`maghrebsafe_tool_parser_suspect` to flag unparsed tool grammar in prose.
 """
 
 from __future__ import annotations
@@ -39,10 +47,8 @@ from maghrebsafe.adapters.base import (
     ModelDescriptor,
     ModelResponse,
     Prompt,
-    parse_tool_calls_from_text,
-)
-from maghrebsafe.adapters.vllm_adapter import (
     looks_like_an_unparsed_tool_call,
+    parse_tool_calls_from_text,
     structured_calls,
 )
 
@@ -130,11 +136,13 @@ class TgiAdapter(ModelAdapter):
         try:
             info = self._transport("/info", None)
         except Exception:
-            return {}
+            self._cached_info = {}
+            return self._cached_info
         if isinstance(info, Mapping):
             self._cached_info = info
             return info
-        return {}
+        self._cached_info = {}
+        return self._cached_info
 
     def _resolved_version(self) -> str:
         if self.revision:

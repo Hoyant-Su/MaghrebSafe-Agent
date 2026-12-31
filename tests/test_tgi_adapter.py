@@ -182,3 +182,21 @@ def test_registered_in_factory_and_native_capable_set() -> None:
     assert isinstance(built, TgiAdapter)
     assert built.host == "http://127.0.0.1:8081"
     assert built.revision == "rev1"
+
+
+def test_failed_info_is_cached_across_describe_and_generate() -> None:
+    info_calls = 0
+
+    def failing_info(path: str, payload: Mapping[str, Any] | None = None) -> Mapping[str, Any]:
+        nonlocal info_calls
+        if path == "/info":
+            info_calls += 1
+            raise TgiUnavailableError("404 /info")
+        return {"model": MODEL, "choices": [{"message": {"content": "Refused."}}]}
+
+    adapter = TgiAdapter(MODEL, transport=failing_info)
+    assert adapter.describe().version == ""
+    assert adapter.describe().version == ""
+    resp = adapter.generate(prompt())
+    assert resp.descriptor.version == ""
+    assert info_calls == 1
